@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# ROS 2 / colcon
+/build/
+/install/
+/log/
+*.db3
+*.mcap
+
+# 本机配置
+.vscode/
+.idea/
+.env
+.env.*
+*.pem
+*.key
+
+# 旧场景含本机绝对路径。当前 launch 使用 obstacle_avoidance.sdf。
+/worlds/dwa_world.sdf

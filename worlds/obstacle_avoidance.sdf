@@ -1,0 +1,618 @@
+<?xml version="1.0" ?>
+<!--
+  WAM-V 局部实时避障测试场景 (obstacle_avoidance.sdf)
+  ==================================================
+  - WAM-V 默认生成点: (0, 0, 0), 朝向正东 (+X, yaw=0)
+  - 匹配 los_pid.py 默认航路点: (0,0) -> (30,0) -> (60,-10) -> (80,-20)
+  - 关卡设计 (全部障碍物高度 >= 2.2m, 保证 WAM-V 顶部 1.8m 的 16 线激光雷达在近远距离均清晰扫到):
+      1) [起点安全区] x in [-5, 10]: 空旷起步区
+      2) [关卡1: 正前方单柱迎头避障] (16, 0) + 两侧浮标门 (24, +4.5) / (24, -4.5)
+      3) [关卡2: 连续 S 弯交错障碍群] (39, -2.5), (48, -7.2), (56, -7.5)
+      4) [关卡3: 宽体横置驳船/浮坝] (69, -14.5), 宽 6.5m, 检验宽障碍大角度绕行
+      5) [扩展区: 北侧 U 形陷阱 + 散落浮标] y in [12, 30], 供后续全局规划 (A*) 与 2D Goal Pose 测试
+  - 全部障碍物设为 static=true, 保证每次实验位置完全一致、零漂移、高帧率
+  - 想要加入波浪/风场干扰测试时, 调大文件底部的 wavefield gain (如 0.3) 或 wind_mean_velocity (如 3.0)
+-->
+<sdf version="1.9">
+  <world name="obstacle_avoidance">
+
+    <physics name="4ms" type="dart">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <gui fullscreen="0">
+
+      <!-- 3D scene (针对 WSLg OGRE 1 优化, 初始视角从船后上方俯瞰整个避障航道) -->
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui>
+          <title>3D View</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+
+        <engine>ogre</engine>
+        <anti_aliasing>1</anti_aliasing>
+        <scene>scene</scene>
+        <ambient_light>0.5 0.5 0.5</ambient_light>
+        <background_color>0.75 0.85 0.95</background_color>
+        <camera_pose>-14.0 -14.0 20.0 0 0.45 0.30</camera_pose>
+        <camera_clip>
+          <near>0.25</near>
+          <far>5000</far>
+        </camera_clip>
+      </plugin>
+
+      <!-- Plugins that add functionality to the scene -->
+      <plugin filename="EntityContextMenuPlugin" name="Entity context menu">
+        <gz-gui>
+          <property key="state" type="string">floating</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="InteractiveViewControl" name="Interactive view control">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="CameraTracking" name="Camera Tracking">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="MarkerManager" name="Marker manager">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="SelectEntities" name="Select Entities">
+        <gz-gui>
+          <anchors target="Select entities">
+            <line own="right" target="right"/>
+            <line own="top" target="top"/>
+          </anchors>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="VisualizationCapabilities" name="Visualization Capabilities">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+
+      <!-- World control -->
+      <plugin filename="WorldControl" name="World control">
+        <gz-gui>
+          <title>World control</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="bool" key="resizable">false</property>
+          <property type="double" key="height">72</property>
+          <property type="double" key="width">121</property>
+          <property type="double" key="z">1</property>
+          <property type="string" key="state">floating</property>
+          <anchors target="3D View">
+            <line own="left" target="left"/>
+            <line own="bottom" target="bottom"/>
+          </anchors>
+        </gz-gui>
+        <play_pause>true</play_pause>
+        <step>true</step>
+        <start_paused>true</start_paused>
+        <use_event>true</use_event>
+      </plugin>
+
+      <!-- World statistics -->
+      <plugin filename="WorldStats" name="World stats">
+        <gz-gui>
+          <title>World stats</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="bool" key="resizable">false</property>
+          <property type="double" key="height">110</property>
+          <property type="double" key="width">290</property>
+          <property type="double" key="z">1</property>
+          <property type="string" key="state">floating</property>
+          <anchors target="3D View">
+            <line own="right" target="right"/>
+            <line own="bottom" target="bottom"/>
+          </anchors>
+        </gz-gui>
+        <sim_time>true</sim_time>
+        <real_time>true</real_time>
+        <real_time_factor>true</real_time_factor>
+        <iterations>true</iterations>
+      </plugin>
+
+      <!-- Transform control (支持在仿真中手动拖动障碍物做实时动态避障测试!) -->
+      <plugin filename="TransformControl" name="Transform control">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="x" type="double">0</property>
+          <property key="y" type="double">0</property>
+          <property key="width" type="double">250</property>
+          <property key="height" type="double">50</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+          <property key="cardBackground" type="string">#777777</property>
+        </gz-gui>
+        <legacy>false</legacy>
+      </plugin>
+
+      <!-- Entity tree -->
+      <plugin filename="EntityTree" name="Entity tree">
+        <gz-gui>
+          <property type="string" key="state">docked_collapsed</property>
+        </gz-gui>
+      </plugin>
+
+    </gui>
+
+    <!-- Gazebo 核心系统插件 -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre</render_engine>
+      <disable_on_drained_battery>true</disable_on_drained_battery>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-magnetometer-system" name="gz::sim::systems::Magnetometer"/>
+    <plugin filename="gz-sim-forcetorque-system" name="gz::sim::systems::ForceTorque"/>
+    <plugin filename="gz-sim-particle-emitter-system" name="gz::sim::systems::ParticleEmitter"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+    <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat"/>
+
+    <scene>
+      <shadows>false</shadows>
+      <grid>false</grid>
+      <ambient>0.9 0.9 0.9 1</ambient>
+      <background>0.75 0.85 0.95 1</background>
+    </scene>
+
+    <!-- 地理参考系 (与 sydney_regatta 一致, 保证 GPS 话题正常输出 ENU 坐标) -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>-33.724223</latitude_deg>
+      <longitude_deg>150.679736</longitude_deg>
+      <elevation>0.0</elevation>
+      <heading_deg>0.0</heading_deg>
+    </spherical_coordinates>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 20 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- VRX 动态海面 (仅视觉波浪, 物理浮力由下方 wavefield 参数与船体水动力插件提供) -->
+    <include>
+      <name>Coast Waves</name>
+      <pose>0 0 0 0 0 0</pose>
+      <uri>coast_waves</uri>
+    </include>
+
+    <!-- ================================================================== -->
+    <!-- 关卡 1: 正前方迎头单障碍 + 浮标门 (航段 1: (0,0) -> (30,0))         -->
+    <!-- ================================================================== -->
+
+    <!-- 1-1: 正前方红色圆柱航标塔, 正好挡在 y=0 航线上, 测试打破对称性与平滑绕行 -->
+    <model name="obs_1_headon_pillar">
+      <static>true</static>
+      <pose>16.0 0.0 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>1.2</radius>
+              <length>3.0</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>1.2</radius>
+              <length>3.0</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.85 0.15 0.15 1</ambient>
+            <diffuse>0.85 0.15 0.15 1</diffuse>
+            <specular>0.2 0.2 0.2 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 1-2: 左侧门柱 (宽 9m 航道门, 测试正常过门不被两侧障碍干扰) -->
+    <model name="obs_1_gate_left">
+      <static>true</static>
+      <pose>24.0 4.5 0.9 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>0.7</radius>
+              <length>2.6</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>0.7</radius>
+              <length>2.6</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.15 0.72 0.25 1</ambient>
+            <diffuse>0.15 0.72 0.25 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 1-3: 右侧门柱 -->
+    <model name="obs_1_gate_right">
+      <static>true</static>
+      <pose>24.0 -4.5 0.9 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>0.7</radius>
+              <length>2.6</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>0.7</radius>
+              <length>2.6</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.85 0.20 0.20 1</ambient>
+            <diffuse>0.85 0.20 0.20 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ================================================================== -->
+    <!-- 关卡 2: 连续 S 弯交错障碍群 (航段 2: (30,0) -> (60,-10))            -->
+    <!-- ================================================================== -->
+
+    <!-- 2-1: 航段左侧偏上的橙色大浮筒 (迫使船向右/南侧绕行) -->
+    <model name="obs_2_slalom_a">
+      <static>true</static>
+      <pose>39.0 -2.2 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>1.5</radius>
+              <length>3.0</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>1.5</radius>
+              <length>3.0</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.95 0.50 0.10 1</ambient>
+            <diffuse>0.95 0.50 0.10 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 2-2: 航段右侧偏下的黄色漂浮箱 (迫使船向左/北侧切回, 构成 S 弯) -->
+    <model name="obs_2_slalom_b">
+      <static>true</static>
+      <pose>48.0 -7.6 0.9 0 0 -0.32</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>3.0 1.8 2.6</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>3.0 1.8 2.6</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.92 0.78 0.12 1</ambient>
+            <diffuse>0.92 0.78 0.12 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 2-3: 航段左侧小型黑色暗礁/航标柱 (微调进入下一航段) -->
+    <model name="obs_2_slalom_c">
+      <static>true</static>
+      <pose>56.0 -7.2 0.9 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>1.0</radius>
+              <length>2.6</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>1.0</radius>
+              <length>2.6</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.22 0.24 0.28 1</ambient>
+            <diffuse>0.22 0.24 0.28 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ================================================================== -->
+    <!-- 关卡 3: 宽体横置驳船/浮坝 (航段 3: (60,-10) -> (80,-20))            -->
+    <!-- ================================================================== -->
+
+    <!-- 3-1: 垂直于航段横置的 6.5m 宽驳船障碍, 检验大角度绕障与防局部震荡 -->
+    <model name="obs_3_wide_barge">
+      <static>true</static>
+      <pose>69.0 -14.5 1.0 0 0 -0.46</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>2.2 6.5 2.8</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>2.2 6.5 2.8</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.48 0.30 0.18 1</ambient>
+            <diffuse>0.48 0.30 0.18 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 3-2: 终点后方的视觉地标柱 (距 W3=(80,-20) 约 9m, 不挡终点) -->
+    <model name="goal_beacon_marker">
+      <static>true</static>
+      <pose>88.0 -24.0 1.4 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>0.6</radius>
+              <length>3.6</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>0.6</radius>
+              <length>3.6</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.10 0.80 0.70 1</ambient>
+            <diffuse>0.10 0.80 0.70 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ================================================================== -->
+    <!-- 扩展测试区 (北侧 y in [14, 30]): U 形浮桥陷阱 + 散落浮标群           -->
+    <!-- 用于测试局部避障的局部极小值缺陷, 以及后续 A*/Hybrid A* 全局规划     -->
+    <!-- ================================================================== -->
+
+    <!-- U 形浮桥: 开口朝向西南 (-X), 中心在 (40, 22) -->
+    <model name="obs_u_trap_back">
+      <static>true</static>
+      <pose>45.0 22.0 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>1.5 11.0 2.6</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.5 11.0 2.6</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.55 0.58 0.62 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="obs_u_trap_north">
+      <static>true</static>
+      <pose>40.0 27.0 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>10.0 1.5 2.6</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>10.0 1.5 2.6</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.55 0.58 0.62 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="obs_u_trap_south">
+      <static>true</static>
+      <pose>40.0 17.0 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>10.0 1.5 2.6</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>10.0 1.5 2.6</size></box></geometry>
+          <material>
+            <ambient>0.55 0.58 0.62 1</ambient>
+            <diffuse>0.55 0.58 0.62 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 扩展区散落圆柱浮标 (供自由绕障/全局规划测试) -->
+    <model name="obs_extra_1">
+      <static>true</static>
+      <pose>20.0 18.0 0.9 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>1.1</radius><length>2.6</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>1.1</radius><length>2.6</length></cylinder></geometry>
+          <material>
+            <ambient>0.85 0.25 0.25 1</ambient>
+            <diffuse>0.85 0.25 0.25 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="obs_extra_2">
+      <static>true</static>
+      <pose>28.0 24.0 0.9 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>1.3</radius><length>2.6</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>1.3</radius><length>2.6</length></cylinder></geometry>
+          <material>
+            <ambient>0.20 0.65 0.85 1</ambient>
+            <diffuse>0.20 0.65 0.85 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="obs_extra_3">
+      <static>true</static>
+      <pose>56.0 18.0 0.9 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>1.4</radius><length>2.6</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>1.4</radius><length>2.6</length></cylinder></geometry>
+          <material>
+            <ambient>0.90 0.55 0.15 1</ambient>
+            <diffuse>0.90 0.55 0.15 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ================================================================== -->
+    <!-- 风场与波浪插件 (默认平静水面, 便于算法调参; 需要加干扰时改大数值)  -->
+    <!-- ================================================================== -->
+    <plugin filename="libUSVWind.so" name="vrx::USVWind">
+      <wind_obj>
+        <name>wamv</name>
+        <link_name>wamv/base_link</link_name>
+        <coeff_vector>.5 .5 .33</coeff_vector>
+      </wind_obj>
+      <wind_direction>240</wind_direction>
+      <!-- 默认无风; 测试抗风避障时可改为 2.0 ~ 5.0 -->
+      <wind_mean_velocity>0.0</wind_mean_velocity>
+      <var_wind_gain_constants>0</var_wind_gain_constants>
+      <var_wind_time_constants>2</var_wind_time_constants>
+      <random_seed>10</random_seed>
+      <update_rate>10</update_rate>
+      <topic_wind_speed>/vrx/debug/wind/speed</topic_wind_speed>
+      <topic_wind_direction>/vrx/debug/wind/direction</topic_wind_direction>
+    </plugin>
+
+    <plugin filename="libPublisherPlugin.so" name="vrx::PublisherPlugin">
+      <message type="gz.msgs.Param" topic="/vrx/wavefield/parameters" every="2.0">
+        params {
+          key: "direction"
+          value { type: DOUBLE double_value: 0.0 }
+        }
+        params {
+          key: "gain"
+          <!-- 默认轻微海况 0.1 (避免船身剧烈晃动干扰激光雷达); 正常海况可改为 0.3 -->
+          value { type: DOUBLE double_value: 0.1 }
+        }
+        params {
+          key: "period"
+          value { type: DOUBLE double_value: 5.0 }
+        }
+        params {
+          key: "steepness"
+          value { type: DOUBLE double_value: 0.0 }
+        }
+      </message>
+    </plugin>
+
+  </world>
+</sdf>
